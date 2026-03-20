@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Rsuite Deploy Host</title>
+  <style>
+    :root {
+      --bg: #f2efe8;
+      --card: #ffffff;
+      --ink: #172026;
+      --accent: #0f766e;
+      --accent-2: #115e59;
+      --line: #d3cec4;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", Tahoma, sans-serif;
+      color: var(--ink);
+      background: radial-gradient(circle at 10% 10%, #d7efe9, transparent 35%), var(--bg);
+    }
+    .wrap {
+      max-width: 1040px;
+      margin: 24px auto;
+      padding: 0 16px;
+      display: grid;
+      gap: 16px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 16px;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.06);
+    }
+    h1 { margin: 0 0 12px; font-size: 1.4rem; }
+    .grid {
+      display: grid;
+      gap: 12px;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    }
+    label { display: block; font-size: 0.9rem; margin-bottom: 6px; }
+    input {
+      width: 100%;
+      padding: 10px;
+      border-radius: 8px;
+      border: 1px solid #c6c1b8;
+    }
+    .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+    button {
+      border: 0;
+      background: var(--accent);
+      color: white;
+      padding: 10px 14px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button.secondary { background: #334155; }
+    button:hover { background: var(--accent-2); }
+    #log {
+      height: 320px;
+      overflow: auto;
+      background: #0b1f1d;
+      color: #d7f7f2;
+      border-radius: 10px;
+      padding: 12px;
+      font-family: Consolas, Menlo, monospace;
+      font-size: 0.86rem;
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <section class="card">
+      <h1>Rsuite Host Controller</h1>
+      <div class="grid">
+        <div><label>Host Path</label><input id="host_path" /></div>
+        <div><label>Git Repo URL</label><input id="git_repo_url" /></div>
+        <div><label>Server API URL (e.g. http://10.0.0.5:7080)</label><input id="server_api_url" /></div>
+        <div><label>Server Path</label><input id="server_path" /></div>
+        <div><label>Server Build Path</label><input id="server_build_path" /></div>
+        <div><label>IIS App Pool</label><input id="iis_app_pool" /></div>
+        <div><label>Build Target (relative, e.g. src/App.csproj)</label><input id="build_target" /></div>
+      </div>
+      <div class="actions">
+        <button onclick="saveConfig()">Save Config</button>
+        <button onclick="pingServer()">Ping Server API</button>
+        <button class="secondary" onclick="startPrepare()">Run Host Prepare</button>
+        <button class="secondary" onclick="startDeploy()">Trigger Server Deploy</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h1>Live Status</h1>
+      <div id="log"></div>
+    </section>
+  </div>
+
+  <script>
+    const fields = ["host_path","git_repo_url","server_api_url","server_path","server_build_path","iis_app_pool","build_target"];
+    const logEl = document.getElementById("log");
+
+    function log(line) {
+      logEl.textContent += line + "\n";
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    async function loadConfig() {
+      const r = await fetch('/api/config');
+      const cfg = await r.json();
+      fields.forEach(k => document.getElementById(k).value = cfg[k] || "");
+    }
+
+    async function saveConfig() {
+      const payload = {};
+      fields.forEach(k => payload[k] = document.getElementById(k).value.trim());
+      const r = await fetch('/api/config', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(payload)
+      });
+      if (!r.ok) {
+        log('Failed to save config');
+        return;
+      }
+      log('Configuration saved');
+    }
+
+    async function startPrepare() {
+      await fetch('/api/prepare', { method: 'POST' });
+      log('Host prepare requested');
+    }
+
+    async function startDeploy() {
+      await fetch('/api/deploy', { method: 'POST' });
+      log('Server deploy requested');
+    }
+
+    async function pingServer() {
+      const r = await fetch('/api/server/ping', { method: 'POST' });
+      const data = await r.json();
+      if (!r.ok) {
+        log('Server ping failed: ' + (data.detail || 'unknown error'));
+        return;
+      }
+      log(`Server ping ok: latency=${data.latency_ms}ms, busy=${data.state.busy}`);
+    }
+
+    const source = new EventSource('/api/status/stream');
+    source.onmessage = (event) => log(event.data);
+    source.onerror = () => log('Status stream disconnected.');
+
+    loadConfig();
+  </script>
+</body>
+</html>

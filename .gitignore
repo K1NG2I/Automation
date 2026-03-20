@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+.pycache/
+dist/
+build/
+*.spec.bak
+config.json
+host_config.json
+server_config.json
